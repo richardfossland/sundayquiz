@@ -8,10 +8,16 @@ type Handler = (event: string, payload: Record<string, unknown>) => void;
 /** Subscribe to a Supabase Realtime channel and invoke `onEvent` for every
  * broadcast event on it. Resubscribes when the topic changes. The handler is
  * kept in a ref so consumers don't need to memoise it. */
-export function useChannel(topic: string | null, onEvent: Handler) {
+export function useChannel(
+  topic: string | null,
+  onEvent: Handler,
+  onStatus?: (status: string) => void,
+) {
   const handlerRef = useRef(onEvent);
+  const statusRef = useRef(onStatus);
   useEffect(() => {
     handlerRef.current = onEvent;
+    statusRef.current = onStatus;
   });
 
   useEffect(() => {
@@ -35,7 +41,7 @@ export function useChannel(topic: string | null, onEvent: Handler) {
         (msg.payload as Record<string, unknown>) ?? {},
       );
     });
-    channel.subscribe();
+    channel.subscribe((status) => statusRef.current?.(status));
 
     return () => {
       supabase.removeChannel(channel);

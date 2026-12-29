@@ -77,7 +77,13 @@ async function loadCore(game: GameRow) {
 export async function buildQuizBoardState(
   game: GameRow,
 ): Promise<QuizBoardState> {
-  const c = await loadCore(game);
+  return boardStateFrom(game, await loadCore(game));
+}
+
+function boardStateFrom(
+  game: GameRow,
+  c: Awaited<ReturnType<typeof loadCore>>,
+): QuizBoardState {
   let question: QuizBoardState["question"] = null;
   if (c.openQuestion) {
     const forQ = c.answers.filter((a) => a.question_id === c.openQuestion!.id);
@@ -157,8 +163,8 @@ export async function buildQuizPlayerState(
 }
 
 export async function buildQuizHostState(game: GameRow): Promise<QuizHostState> {
-  const base = await buildQuizBoardState(game);
-  const c = await loadCore(game);
+  const c = await loadCore(game); // once: the board view is built from the same rows
+  const base = boardStateFrom(game, c);
   const answeredCount = c.openQuestion
     ? c.answers.filter((a) => a.question_id === c.openQuestion!.id).length
     : 0;
