@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import { StoredPlayer } from "@/lib/client/identity";
 import { useGameState } from "@/lib/client/useGameState";
+import { events } from "@/lib/realtime";
 import { usePresence } from "@/lib/client/usePresence";
 import { QuizPlayerState } from "@/lib/dto";
 import { no } from "@/lib/locale/no";
@@ -22,6 +23,10 @@ const TILE = [
 function errorText(code: string): string {
   return (t.errors as Record<string, string>)[code] ?? t.errors.generic;
 }
+
+// Somebody else's answer changes nothing here (the live count is on the board),
+// but it used to make every phone refetch: 30 answers × 30 phones per question.
+const PLAYER_SCREEN = { player: true, ignore: [events.quizAnswer] } as const;
 
 export function QuizPlayerGame({
   player,
@@ -61,6 +66,8 @@ export function QuizPlayerGame({
   const { state, refetch } = useGameState<QuizPlayerState>(
     player.gameId,
     fetcher,
+    undefined,
+    PLAYER_SCREEN,
   );
 
   usePresence(player.gameId, {

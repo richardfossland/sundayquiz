@@ -63,6 +63,7 @@ export function PlayerGame({
         if (payload.status === "expired") showToast(t.expired);
       }
     },
+    { player: true },
   );
 
   // Celebrate own bingo exactly once per achieved rank — persisted so a reload
