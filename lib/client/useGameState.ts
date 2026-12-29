@@ -87,6 +87,10 @@ export function useGameState<T>(
     if (status === "SUBSCRIBED") refetcher.current?.request();
   });
 
+  // A failed fetch ends the slow cadence too: the channel can be up while the
+  // API is not, and recovery must not wait 15 s.
+  const slow = player && subscribed && error === null;
+
   // Reconnect hardening: tab focus / network back → re-sync missed hints.
   useEffect(() => {
     if (!gameId) return;
@@ -99,14 +103,14 @@ export function useGameState<T>(
     const poll = () => {
       if (document.visibilityState === "visible") refetcher.current?.request();
     };
-    const timer = setInterval(poll, player && subscribed ? POLL_SUBSCRIBED_MS : POLL_MS);
+    const timer = setInterval(poll, slow ? POLL_SUBSCRIBED_MS : POLL_MS);
     return () => {
       window.removeEventListener("focus", sync);
       window.removeEventListener("online", sync);
       document.removeEventListener("visibilitychange", sync);
       clearInterval(timer);
     };
-  }, [gameId, refetch, player, subscribed]);
+  }, [gameId, refetch, slow]);
 
   return { state, error, refetch };
 }
