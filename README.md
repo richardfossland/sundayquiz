@@ -28,6 +28,18 @@ SUPABASE_ACCESS_TOKEN=sbp_xxx node scripts/provision-shared.mjs
 # then writes .env.local. Revoke the token afterwards.
 ```
 
+## Data retention
+
+Every game is deleted 30 days after its last activity (created, started, ended,
+player joined, mark made or answered, question opened or answered), including
+games owned by a signed-in host. Players, boards, marks, quiz state, answers and
+the game's own custom statement/question sets go with it. Library sets stay.
+
+`quiz.cleanup_old_games()` does this, run daily at 04:10 UTC by the pg_cron job
+`cleanup-quiz-old-games`. Both come from
+`supabase/migrations/0008_retention_cleanup.sql`, which the owner applies by
+hand in the Supabase SQL editor.
+
 ## Deploy
 
 ```bash
