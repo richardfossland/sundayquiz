@@ -19,8 +19,8 @@
 3. **Same person can only verify a limited number of your squares** (default 1, configurable 1–3). This is THE anti-cluster rule: it forces players to spread out instead of two friends filling each other's boards. Enforced server-side.
 4. **Randomised boards from a statement pool.** The host picks/creates a statement *set* (pool ≥ grid size; recommended pool ≈ 1.5–2× grid cells). Each player's grid is a random sample + shuffle, so boards differ. Free centre square is OFF by default (it's a 4×4 world here, and centre-free only applies to odd grids; offer it for 3×3/5×5).
 5. **Win conditions configurable in onboarding:** first **row/column/diagonal** (default), **two lines**, or **fullt brett (blackout)**. Game continues after first bingo until the host ends it — multiple bingo moments are celebrated, ranked by time. The host decides when the game is over (gatherings have natural endings; don't hard-stop people mid-conversation).
-6. **Statement sets are first-class content.** Bundled Norwegian starter sets ship with the app (see §7). Hosts can edit a copy, build from scratch (bulk-paste one per line), and — with an optional Sunday account — save sets for reuse. Without an account, the set lives only in that game.
-7. **Identity = codes, not accounts** (same as SundaySjakk): 6-digit game PIN on the big screen, display name on join, personal resume code for crash recovery. Host gets a host resume code; optional real account to reopen games and save sets.
+6. **Statement sets are first-class content.** Bundled Norwegian starter sets ship with the app (see §7). Hosts can edit a copy, build from scratch (bulk-paste one per line), and use it in the game. A custom set lives only in that game.
+7. **Identity = codes, not accounts** (same as SundaySjakk): 6-digit game PIN on the big screen, display name on join, personal resume code for crash recovery. Host gets a host resume code. There is no sign-in of any kind.
 8. **Single-session, in-room, synchronous.** Resume codes are crash recovery, not async play.
 9. **The ending is a feature: the connection graph.** Every verified mark is an edge "A met B". At game end, the board screen shows a celebration: total conversations sparked, the connection graph (names as nodes, verifications as edges), most-connected players, and the bingo podium. For a church wanting newcomers to feel seen, this is the emotional payoff — invest in it.
 10. **Privacy:** display names only, host is told in onboarding to use first names. Statements must never be sensitive (the bundled sets model this). No photos, no PII. The connection graph is shown live in the room, not published anywhere.
@@ -30,7 +30,7 @@
 ## 1. Tech stack
 
 - **Framework:** Next.js (App Router), TypeScript, mounted at `quiz.sundaysuite.app`.
-- **DB + realtime + auth:** Supabase. Broadcast for game events (marks, bingos, game state), Presence for the live player roster (which also powers the "pick a person" verification list). Authoritative state in Postgres; broadcasts are refetch nudges.
+- **DB + realtime:** Supabase. Broadcast for game events (marks, bingos, game state), Presence for the live player roster (which also powers the "pick a person" verification list). Authoritative state in Postgres; broadcasts are refetch nudges.
 - **Server logic:** Next.js Route Handlers. All marking/verification/win-detection server-side — a bingo claim is validated against stored state, never trusted from the client (same philosophy as SundaySjakk moves, vastly simpler).
 - **Graph rendering (end screen):** a small force-directed layout. Use d3-force on a canvas/SVG; keep it dependency-light.
 - **Styling:** SundaySuite tokens; `frontend-design` skill conventions if tokens are absent. Norwegian (Bokmål) first, strings in `no.ts`.
@@ -145,7 +145,7 @@ marks
 ## 6. Onboarding wizard (host, pre-lobby)
 
 1. **Hva slags samling?** chips: Kirke/ungdomsgruppe, Skoleklasse, Annet → filters suggested sets.
-2. **Velg utsagnssett:** bundled sets shown as cards with preview; "Lag eget" → editor (add/edit lines, bulk-paste one-per-line, min count validated against grid size); "Kopier og tilpass" on any bundled set. Account holders see their saved sets and can save new ones.
+2. **Velg utsagnssett:** bundled sets shown as cards with preview; "Lag eget" → editor (add/edit lines, bulk-paste one-per-line, min count validated against grid size); "Kopier og tilpass" on any bundled set.
 3. **Brett og regler:** grid 3×3 / 4×4 (default) / 5×5; win condition (line default, two lines, blackout); pair limit (1 default); free centre toggle (odd grids only).
 4. **Oppsummering → Opprett** → PIN + host code, lobby opens on board.
 Defaults are good enough that steps 3 can be skipped entirely; a leader should get from landing page to open lobby in under 60 seconds using a bundled set.
@@ -177,13 +177,13 @@ Write these carefully — they ARE the product experience for a first-time host.
 
 **Phase 3 — Board screen live experience.** Progress, ticker, bingo celebration moments, leaderboard. Done when: a bingo on a phone produces a board celebration within 1s.
 
-**Phase 4 — Onboarding + statement set editor.** Full §6 wizard, set editor with bulk paste, copy-and-customise, account save (if logged in). Done when: a fresh host reaches an open lobby in <60s with a bundled set, and can create a custom set end-to-end.
+**Phase 4 — Onboarding + statement set editor.** Full §6 wizard, set editor with bulk paste, copy-and-customise. Done when: a fresh host reaches an open lobby in <60s with a bundled set, and can create a custom set end-to-end.
 
 **Phase 5 — The finale.** Connection graph (d3-force), end-of-game stats, podium, host "avslutt spillet" flow. Done when: a finished 10-player game renders a correct, readable graph and accurate stats.
 
 **Phase 6 — Polish.** Reconnect hardening, empty/error states, accessibility (contrast, reduced motion for confetti), Norwegian copy review, projector layout pass, rate limiting, lazy mark expiry verified.
 
-**Phase 7 — Suite integration.** Subdomain deploy, shared tokens, optional suite auth for saved sets and reopening games.
+**Phase 7 — Suite integration.** Subdomain deploy, shared tokens.
 
 ---
 
