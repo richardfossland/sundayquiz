@@ -38,6 +38,7 @@ async function main() {
     "0002_mark_rpcs.sql",
     "0003_seed_sets.sql",
     "0004_quiz_mode.sql",
+    "0008_retention_cleanup.sql",
   ]) {
     const sql = readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), "utf8");
     console.log(`Applying ${file} …`);

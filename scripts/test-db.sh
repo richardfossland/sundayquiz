@@ -50,15 +50,16 @@ SQL
 # no-op on the vanilla postgres harness, but applied here to prove it parses
 # + is idempotent (scripts/smoke.mjs verifies the live receive behavior).
 echo "Applying migrations …"
-for f in 0001_schema.sql 0002_mark_rpcs.sql 0003_seed_sets.sql 0004_quiz_mode.sql 0004_seed_more_sets.sql 0005_seed_quiz_questions.sql 0006_host_owner.sql 0007_realtime_authz.sql; do
+for f in 0001_schema.sql 0002_mark_rpcs.sql 0003_seed_sets.sql 0004_quiz_mode.sql 0004_seed_more_sets.sql 0005_seed_quiz_questions.sql 0006_host_owner.sql 0007_realtime_authz.sql 0008_retention_cleanup.sql; do
   echo "  - $f"
   PSQL < "$MIG/$f" >/dev/null
 done
 
-echo "Re-applying 0004 + 0006 + 0007 (idempotency check) …"
+echo "Re-applying 0004 + 0006 + 0007 + 0008 (idempotency check) …"
 PSQL < "$MIG/0004_quiz_mode.sql" >/dev/null
 PSQL < "$MIG/0006_host_owner.sql" >/dev/null
 PSQL < "$MIG/0007_realtime_authz.sql" >/dev/null
+PSQL < "$MIG/0008_retention_cleanup.sql" >/dev/null
 
 echo "Running assertions …"
 PSQL <<'SQL'
@@ -205,6 +206,133 @@ begin
   end;
 
   raise notice 'ALL DB ASSERTIONS PASSED';
+end $$;
+SQL
+
+echo "Running retention assertions …"
+PSQL <<'SQL'
+\set ON_ERROR_STOP on
+do $$
+declare
+  v_old    timestamptz := now() - interval '40 days';
+  v_new    timestamptz := now() - interval '1 day';
+  v_case   text;
+  v_game   uuid;
+  v_p1     uuid;
+  v_p2     uuid;
+  v_board  uuid;
+  v_sset   uuid;
+  v_qset   uuid;
+  v_q      uuid;
+  v_ids    jsonb := '{}'::jsonb;
+  v_lib_s  int;
+  v_lib_q  int;
+  v_n      int;
+  v_pin    int := 900000;
+begin
+  -- Clear anything left by earlier assertions so the counts below are exact.
+  delete from quiz.games;
+  select count(*) into v_lib_s from quiz.statements;
+  select count(*) into v_lib_q from quiz.questions;
+
+  -- One full game per case, everything 40 days old, then one timestamp (named
+  -- by the case) is moved to yesterday.
+  foreach v_case in array array[
+    'stale_anon', 'stale_owned', 'fresh', 'started_at', 'ended_at', 'joined_at',
+    'mark_created', 'mark_resolved', 'answered_at', 'question_started_at'
+  ] loop
+    v_pin := v_pin + 1;
+    insert into quiz.games
+      (join_pin, host_code, host_user_id, game_type, created_at, started_at, ended_at)
+    values
+      (v_pin::text, 'H-' || v_case,
+       case when v_case = 'stale_owned' then gen_random_uuid() end,
+       'quiz', case when v_case = 'fresh' then v_new else v_old end, v_old, v_old)
+    returning id into v_game;
+    v_ids := v_ids || jsonb_build_object(v_case, v_game);
+
+    insert into quiz.players (game_id, display_name, resume_code, joined_at)
+      values (v_game, 'Anna', 'A', v_old) returning id into v_p1;
+    insert into quiz.players (game_id, display_name, resume_code, joined_at)
+      values (v_game, 'Bjorn', 'B', v_old) returning id into v_p2;
+
+    insert into quiz.statement_sets (game_id, title) values (v_game, 'Eget')
+      returning id into v_sset;
+    insert into quiz.statements (set_id, text) values (v_sset, 'Har en hund');
+    insert into quiz.question_sets (game_id, title) values (v_game, 'Eget')
+      returning id into v_qset;
+    insert into quiz.questions (set_id, prompt, options, correct_index)
+      values (v_qset, 'Hva?', '["a","b","c","d"]', 0) returning id into v_q;
+
+    insert into quiz.boards (game_id, player_id, cells)
+      values (v_game, v_p1, '[]') returning id into v_board;
+    insert into quiz.marks
+      (game_id, board_id, cell_index, claimer_id, verifier_id, status, created_at, resolved_at)
+    values (v_game, v_board, 0, v_p1, v_p2, 'confirmed', v_old, v_old);
+    insert into quiz.quiz_state (game_id, question_started_at) values (v_game, v_old);
+    insert into quiz.answers (game_id, question_id, player_id, choice, correct, answered_at)
+      values (v_game, v_q, v_p1, 0, true, v_old);
+
+    case v_case
+      when 'started_at' then update quiz.games set started_at = v_new where id = v_game;
+      when 'ended_at' then update quiz.games set ended_at = v_new where id = v_game;
+      when 'joined_at' then update quiz.players set joined_at = v_new where id = v_p2;
+      when 'mark_created' then update quiz.marks set created_at = v_new where game_id = v_game;
+      when 'mark_resolved' then update quiz.marks set resolved_at = v_new where game_id = v_game;
+      when 'answered_at' then update quiz.answers set answered_at = v_new where game_id = v_game;
+      when 'question_started_at' then
+        update quiz.quiz_state set question_started_at = v_new where game_id = v_game;
+      else null;
+    end case;
+  end loop;
+
+  -- A game that never got past the lobby: no children, NULL start/end.
+  insert into quiz.games (join_pin, host_code, created_at)
+    values ('999999', 'H-empty', v_old);
+
+  v_n := quiz.cleanup_old_games();
+  assert v_n = 3, format('expected 3 games deleted, got %s', v_n);
+
+  for v_case in select jsonb_object_keys(v_ids) loop
+    v_game := (v_ids ->> v_case)::uuid;
+    select count(*) into v_n from (
+      select id from quiz.games where id = v_game
+      union all select id from quiz.players where game_id = v_game
+      union all select id from quiz.boards where game_id = v_game
+      union all select id from quiz.marks where game_id = v_game
+      union all select id from quiz.quiz_state where game_id = v_game
+      union all select id from quiz.answers where game_id = v_game
+      union all select id from quiz.statement_sets where game_id = v_game
+      union all select id from quiz.question_sets where game_id = v_game
+    ) rows_left;
+    if v_case in ('stale_anon', 'stale_owned') then
+      assert v_n = 0, format('%s: expected all rows gone, %s left', v_case, v_n);
+    else
+      assert v_n = 9, format('%s: expected 9 rows kept, got %s', v_case, v_n);
+    end if;
+  end loop;
+
+  -- 8 kept games keep their own statement/question; library content is intact.
+  select count(*) into v_n from quiz.statements;
+  assert v_n = v_lib_s + 8, format('statements: expected %s, got %s', v_lib_s + 8, v_n);
+  select count(*) into v_n from quiz.questions;
+  assert v_n = v_lib_q + 8, format('questions: expected %s, got %s', v_lib_q + 8, v_n);
+
+  assert quiz.cleanup_old_games() = 0, 'second run deletes nothing';
+
+  -- anon/authenticated must not be able to run it.
+  foreach v_case in array array['anon', 'authenticated'] loop
+    execute format('set local role %I', v_case);
+    begin
+      perform quiz.cleanup_old_games();
+      assert false, format('%s must not execute cleanup_old_games', v_case);
+    exception when insufficient_privilege then
+      null; -- expected
+    end;
+    reset role;
+  end loop;
+
+  raise notice 'ALL RETENTION ASSERTIONS PASSED';
 end $$;
 SQL
 
